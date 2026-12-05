@@ -2,9 +2,9 @@
 
 🇫🇷 [Version française](README_FRENCH.md)
 
-Self-contained PowerShell maintenance script for Windows 11. Safely cleans 46+ system/app caches, logs, temp files and WinSxS via DISM, flushes DNS, empties Recycle Bin. Ships with dry-run mode, 17-check self-test, exit codes and HTML/JSON reports for multi-machine deployment.
+Self-contained PowerShell maintenance script for Windows 11. Safely cleans 40+ system/app caches, logs, temp files and WinSxS via DISM, flushes DNS, empties Recycle Bin. Ships with dry-run mode, 24-check self-test, opt-in groups for data-sensitive targets, exit codes and HTML/JSON reports for multi-machine deployment.
 
-> No blind deletes, ever. A path safety guard rejects unsafe paths, dry-run previews exactly what would happen first, and locked files are reported honestly instead of silently skipped.
+> No blind deletes, ever. An allow-list path guard rejects unsafe paths and any folder containing a junction/symlink, dry-run previews exactly what would happen first, targets that may hold user data are opt-in, and locked files are reported honestly instead of silently skipped.
 
 ---
 
@@ -13,6 +13,7 @@ Self-contained PowerShell maintenance script for Windows 11. Safely cleans 46+ s
 - [Overview](#overview)
 - [Screenshots](#screenshots)
 - [What it cleans](#what-it-cleans)
+- [Opt-in targets](#opt-in-targets)
 - [What it does NOT touch](#what-it-does-not-touch)
 - [Prerequisites](#prerequisites)
 - [First run](#first-run-step-by-step)
@@ -31,15 +32,17 @@ Self-contained PowerShell maintenance script for Windows 11. Safely cleans 46+ s
 
 On every run, it:
 
-- processes **46 fixed cleanup targets**, grouped into categories (plus dynamic targets: detected LibreWolf profiles, other Windows accounts present on the machine);
-- flushes the DNS cache and empties the Recycle Bin;
-- runs a Windows component cleanup via DISM (`StartComponentCleanup`, with an optional `/ResetBase`);
+- processes **36 fixed cleanup targets** plus 3 Steam targets (when Steam is detected), grouped into categories, plus dynamic targets (detected LibreWolf profiles, other Windows accounts present on the machine, and per-application WebView2 profiles when enabled) — some of them are [opt-in](#opt-in-targets);
+- flushes the DNS cache and empties the Recycle Bin (measured before/after, filterable with `-SkipTargets`);
+- runs a Windows component cleanup via DISM (`StartComponentCleanup`, with an optional `/ResetBase`), judged on its exit code;
 - generates an **HTML report** (dark dashboard theme), a full **JSON export**, a **CSV history** export, and a **JSON baseline** used to compute a delta against the previous run;
 - automatically purges old reports past a configurable retention period.
 
 Designed to run both interactively (workstation) and silently (scheduled task, multi-machine deployment).
 
 > **v5.3.0** — the script was renamed from `Nettoyage-Windows11-v5_2.ps1` to `Windows-Preflight-Cleaner.ps1` and fully translated to English (console output, HTML report, all 46 target names). It never parses localized command output (robocopy/DISM run in silent binary mode), so it works identically on French- and English-language Windows installs. All number formatting (GB/percentage) now uses an invariant, locale-independent decimal point.
+
+> **v5.4.0** — security and reliability release based on a full audit. `robocopy /MIR` is now guarded against directory junctions/symlinks (it would otherwise delete the files at their destination), the path guard is an allow-list, `-OnlyTargets`/`-SkipTargets` also govern DNS Cache, Recycle Bin, DISM and Restore Point, the DISM / Recycle Bin / restore point results are verified instead of assumed, and the targets that can hold user data or diagnostics are now **opt-in**. See [RELEASE_NOTES_v5_4_0.md](RELEASE_NOTES_v5_4_0.md) for the complete list, including the behavior changes to review before updating a scheduled task.
 
 ---
 
@@ -58,6 +61,8 @@ More screenshots (both console runs, the second run on an already-clean machine,
 
 ## What it cleans
 
+Targets marked **opt-in** below are skipped by default (see [Opt-in targets](#opt-in-targets)). Targets of an application that is currently open are skipped too (see [Troubleshooting](#troubleshooting)).
+
 <details>
 <summary><strong>Windows Update</strong></summary>
 
@@ -65,7 +70,7 @@ More screenshots (both console runs, the second run on an already-clean machine,
 |---|---|
 | Windows Update | `C:\Windows\SoftwareDistribution\Download` |
 
-`wuauserv` is stopped for the duration of the cleanup, then restarted.
+`wuauserv` is stopped for the duration of the cleanup, then restarted **only if it was running beforehand**. The target is skipped while Windows servicing (`TiWorker.exe`) is running.
 </details>
 
 <details>
@@ -76,12 +81,14 @@ More screenshots (both console runs, the second run on an already-clean machine,
 | User Temp | `%TEMP%` |
 | Windows Temp | `C:\Windows\Temp` |
 | DirectX Cache | `%LOCALAPPDATA%\D3DSCache` |
-| Delivery Optimization | `C:\Windows\SoftwareDistribution\DeliveryOptimization` |
+| Delivery Optimization | `C:\Windows\ServiceProfiles\NetworkService\AppData\Local\Microsoft\Windows\DeliveryOptimization\Cache` |
 | Explorer Thumbnails | `%LOCALAPPDATA%\Microsoft\Windows\Explorer` |
 | WER ReportArchive | `C:\ProgramData\Microsoft\Windows\WER\ReportArchive` |
 | WER ReportQueue | `C:\ProgramData\Microsoft\Windows\WER\ReportQueue` |
 | WER Temp | `%LOCALAPPDATA%\Microsoft\Windows\WER\Temp` |
 | CrashDumps | `%LOCALAPPDATA%\CrashDumps` |
+
+**Opt-in:** DirectX Cache (`-IncludeShaderCaches`), Explorer Thumbnails (`-IncludeShellCaches`). Windows Temp is skipped while Windows servicing is running.
 </details>
 
 <details>
@@ -93,6 +100,8 @@ More screenshots (both console runs, the second run on an already-clean machine,
 | CBS Logs | `C:\Windows\Logs\CBS` |
 | DISM Logs | `C:\Windows\Logs\DISM` |
 | Panther Setup Logs | `C:\Windows\Panther` |
+
+**Opt-in** (`-IncludeDiagnosticLogs`): these logs explain failed updates and servicing errors. The CBS, DISM and WindowsUpdate logs are also skipped while Windows servicing is running (they are open and being written).
 </details>
 
 <details>
@@ -103,6 +112,8 @@ More screenshots (both console runs, the second run on an already-clean machine,
 | Prefetch | `C:\Windows\Prefetch` |
 | Memory Dumps (Minidump) | `C:\Windows\Minidump` |
 | MEMORY.DMP | `C:\Windows\MEMORY.DMP` |
+
+**Prefetch is opt-in** (`-IncludePrefetch`): it is often disabled already (the script then reports `EnablePrefetcher=0`), and clearing it slows the next boots and application launches on a non-SSD system drive (the script warns). The memory dumps are cleaned by default.
 </details>
 
 <details>
@@ -113,7 +124,7 @@ More screenshots (both console runs, the second run on an already-clean machine,
 | IconCache.db | `%LOCALAPPDATA%\IconCache.db` |
 | FNTCACHE.DAT | `C:\Windows\System32\FNTCACHE.DAT` |
 
-`FontCache` service is stopped for the duration of the cleanup, then restarted.
+Both targets are **opt-in** (`-IncludeShellCaches`). The `FontCache` service is stopped for the duration of the cleanup, then restarted **only if it was running beforehand**.
 </details>
 
 <details>
@@ -128,24 +139,28 @@ More screenshots (both console runs, the second run on an already-clean machine,
 | VS Code CachedData | `%APPDATA%\Code\CachedData` |
 | VS Code Logs | `%APPDATA%\Code\logs` |
 | VS Code GPUCache | `%APPDATA%\Code\GPUCache` |
+
+The VS Code targets are skipped while VS Code is open.
 </details>
 
 <details>
 <summary><strong>WebView2</strong></summary>
 
-Chromium component independent from Edge, used by Widgets, Teams, and various apps for embedded web rendering — cache only, regenerates automatically, no risk.
+Chromium component independent from Edge, used by Widgets, Photos, PC Manager and various apps for embedded web rendering — cache only, regenerates automatically.
+
+**Opt-in** (`-IncludeWebView2`). WebView2 caches are **per application** (`<app>\EBWebView\Default\...`), not in one shared folder, so the script enumerates every `EBWebView` profile found under `%LOCALAPPDATA%` and creates one target per cache folder found (the generic `EdgeWebView\User Data` path used by v5.3.x did not exist and matched nothing).
 
 | Target | Path |
 |---|---|
-| WebView2 Cache | `%LOCALAPPDATA%\Microsoft\EdgeWebView\User Data\Default\Cache` |
-| WebView2 Code Cache | `%LOCALAPPDATA%\Microsoft\EdgeWebView\User Data\Default\Code Cache` |
-| WebView2 GPUCache | `%LOCALAPPDATA%\Microsoft\EdgeWebView\User Data\Default\GPUCache` |
+| WebView2 Cache [app] | `<app>\EBWebView\Default\Cache` |
+| WebView2 Code Cache [app] | `<app>\EBWebView\Default\Code Cache` |
+| WebView2 GPUCache [app] | `<app>\EBWebView\Default\GPUCache` |
 </details>
 
 <details>
 <summary><strong>Recent access history</strong></summary>
 
-Start Menu / Taskbar JumpLists — purely cosmetic/privacy-related, automatically rebuilt through normal use.
+Start Menu / Taskbar JumpLists — **opt-in** (`-IncludeJumpLists`). **Warning:** `AutomaticDestinations` also stores your **pinned** items (Quick Access pins, taskbar jump list pins), which are lost when these folders are cleared; Windows only rebuilds the default pins.
 
 | Target | Path |
 |---|---|
@@ -161,6 +176,8 @@ Start Menu / Taskbar JumpLists — purely cosmetic/privacy-related, automaticall
 | NVIDIA DXCache | `%LOCALAPPDATA%\NVIDIA\DXCache` |
 | NVIDIA GLCache | `%LOCALAPPDATA%\NVIDIA\GLCache` |
 | NVIDIA OptixCache | `%LOCALAPPDATA%\NVIDIA\OptixCache` |
+
+**Opt-in** (`-IncludeShaderCaches`): games recompile shaders on their next launch.
 </details>
 
 <details>
@@ -170,6 +187,8 @@ Start Menu / Taskbar JumpLists — purely cosmetic/privacy-related, automaticall
 |---|---|
 | Spotify Storage Cache | `%LOCALAPPDATA%\Spotify\Storage` |
 | Spotify Data Cache | `%LOCALAPPDATA%\Spotify\Data` |
+
+**Spotify Storage Cache is opt-in** (`-IncludeOfflineDownloads`): the Storage folder holds the cache **and** your offline downloads. Spotify Data Cache is cleaned by default. Both are skipped while Spotify is open.
 </details>
 
 <details>
@@ -178,8 +197,10 @@ Start Menu / Taskbar JumpLists — purely cosmetic/privacy-related, automaticall
 | Target | Path |
 |---|---|
 | Steam AppCache | `<Steam folder>\appcache` |
-| Steam HtmlCache | `<Steam folder>\htmlcache` |
+| Steam HtmlCache | `%LOCALAPPDATA%\Steam\htmlcache` (legacy: `<Steam folder>\htmlcache`) |
 | Steam incomplete downloads | `<Steam folder>\steamapps\downloading` |
+
+**Steam incomplete downloads is opt-in** (`-IncludeOfflineDownloads`): it holds the resume data of paused downloads. All Steam targets are skipped while Steam is open.
 </details>
 
 <details>
@@ -190,8 +211,10 @@ Start Menu / Taskbar JumpLists — purely cosmetic/privacy-related, automaticall
 | Brave Cache | `%LOCALAPPDATA%\BraveSoftware\Brave-Browser\User Data\Default\Cache` |
 | Brave Code Cache | `%LOCALAPPDATA%\BraveSoftware\Brave-Browser\User Data\Default\Code Cache` |
 | Brave GPU Cache | `%LOCALAPPDATA%\BraveSoftware\Brave-Browser\User Data\Default\GPUCache` |
-| LibreWolf Cache [profile] | one Cache/StartupCache pair generated per LibreWolf profile detected automatically on the machine (0, 1, or several) |
+| LibreWolf Cache [profile] | one Cache/StartupCache pair generated per LibreWolf profile detected automatically on the machine (0, 1, or several); read under `%LOCALAPPDATA%\LibreWolf\Profiles\<profile>` |
 | LibreWolf StartupCache [profile] | — |
+
+Brave and LibreWolf targets are skipped while the browser has a visible window (`-ForceRunningApps` overrides this).
 </details>
 
 <details>
@@ -203,24 +226,49 @@ Start Menu / Taskbar JumpLists — purely cosmetic/privacy-related, automaticall
 </details>
 
 <details>
-<summary><strong>Non-target actions</strong> (run on every execution, except in <code>-DryRun</code> mode)</summary>
+<summary><strong>Non-target actions</strong> (run on every execution; only simulated in <code>-DryRun</code> mode)</summary>
 
 | Action | Detail |
 |---|---|
-| DNS Cache | `ipconfig /flushdns` |
-| Recycle Bin | full purge (all drives) |
-| System Restore Point | optional, `-CreateRestorePoint` — subject to Windows' 1-checkpoint-per-24h throttle for `MODIFY_SETTINGS` |
-| DISM StartComponentCleanup | cleans up old WinSxS component versions. With `-ResetBase` (separate option, requires interactive confirmation): **permanently** removes old component versions — no update rollback possible afterwards |
+| DNS Cache | `ipconfig /flushdns` (exit code checked) |
+| Recycle Bin | full purge (all fixed drives, current user), **measured before/after**: reported as emptied only when it is actually empty. Still enabled by default; keep it with `-SkipTargets "Recycle Bin"` |
+| System Restore Point | optional, `-CreateRestorePoint` — reported as created only if a **new restore point exists afterwards** (otherwise `not created`; Windows' 1-checkpoint-per-24h throttle for `MODIFY_SETTINGS` applies) |
+| DISM StartComponentCleanup | cleans up old WinSxS component versions, **judged on its exit code** (0 or 3010 = success, anything else = failure and exit code 1). Skipped while Windows servicing is running. With `-ResetBase` (separate option, requires interactive confirmation): **permanently** removes old component versions — no update rollback possible afterwards |
+
+These four actions are named targets (`DNS Cache`, `Recycle Bin`, `Restore Point`, `DISM StartComponentCleanup`): they honor `-SkipTargets` and `-OnlyTargets` like any folder target.
 </details>
+
+---
+
+## Opt-in targets
+
+Targets that can hold **user data** or **diagnostic value**, or whose benefit is negligible compared with their cost, are skipped by default. The console still lists them (`» skipped (opt-in: -Include...)`), so you always see what was left out. Enable a group with its switch, enable all of them with `-IncludeAll`, or simply name a target in `-OnlyTargets` to process it.
+
+| Switch | Targets | Why it is opt-in |
+|---|---|---|
+| `-IncludePrefetch` | Prefetch | Often disabled already; clearing it slows boots and launches on a non-SSD system drive (the script warns) |
+| `-IncludeOfflineDownloads` | Spotify Storage Cache, Steam incomplete downloads | **User data**: offline tracks, paused game downloads |
+| `-IncludeJumpLists` | Automatic / Custom JumpLists | They store your pinned items |
+| `-IncludeDiagnosticLogs` | CBS, DISM, WindowsUpdate, Panther logs | They explain failed updates |
+| `-IncludeShaderCaches` | DirectX Cache, NVIDIA caches | Games recompile shaders; negligible gain |
+| `-IncludeShellCaches` | Explorer Thumbnails, IconCache.db, FNTCACHE.DAT | Rebuilt by Windows within minutes: little real gain |
+| `-IncludeWebView2` | Per-application WebView2 caches | New scope, enumerated at run time |
+| `-IncludeAll` | All of the above | **Includes the user-data groups** (offline downloads, pinned jump lists) |
+
+Two other conditions skip a target, with a message explaining why:
+
+- **The application is open**: Brave, LibreWolf, Spotify, Steam and VS Code caches are skipped while the application has a visible window (a background-only process does not count). Use `-ForceRunningApps` to clean anyway.
+- **Windows servicing is running** (`TiWorker.exe`): the Windows Update download cache, `C:\Windows\Temp`, the CBS / DISM / WindowsUpdate logs and DISM are skipped, because they are in use and deleting them would lose the diagnostics needed if the servicing fails.
 
 ---
 
 ## What it does NOT touch
 
-- **No documents, photos, projects, or user files** — only caches, logs, and temporary files that are automatically regenerated by Windows or the relevant applications.
+- **No documents, photos, projects, or user files** — only caches, logs, and temporary files that are automatically regenerated by Windows or the relevant applications. The only groups that can affect user data (`-IncludeOfflineDownloads`, `-IncludeJumpLists`) are opt-in and never enabled by default.
 - **No browser data other than the cache** — browsing history, saved passwords, bookmarks, cookies, open sessions: all left untouched.
 - **The Windows registry is never modified.**
-- An internal safety guard (`Test-SafeCleanupPath`) automatically rejects any target located fewer than 2 levels below a drive root (`C:\`, `C:\Windows`, `C:\Users`...), to protect against a future configuration mistake that could point the cleanup at a system folder that's too broad.
+- An internal safety guard (`Test-SafeCleanupPath`) only accepts local, allow-listed locations (the Windows folders the script cleans, `%LOCALAPPDATA%`, `%APPDATA%`, `.cargo`, the detected Steam folder, other accounts' `Temp`) at least 2 levels below a drive root. It refuses protected roots (your profile, `AppData`, `ProgramData`, `C:\Windows`, `System32`), UNC paths, `..` segments, and a `%TEMP%` redirected to your profile.
+- Before any deletion, every folder is scanned **without following links**: a target that contains a directory junction or symlink — or a folder that cannot be inspected — is **refused** (`! SAFETY`). `robocopy /MIR` would otherwise purge *through* the link and delete the files at its destination.
 
 ---
 
@@ -267,7 +315,7 @@ Start Menu / Taskbar JumpLists — purely cosmetic/privacy-related, automaticall
    .\Windows-Preflight-Cleaner.ps1 -SelfTest
    ```
 
-   Runs 17 automated checks (admin rights, presence of robocopy/DISM, required services, internal script functions) and displays PASS/FAIL for each. The script exits without touching any files. Expected exit code: `0` (see [Exit codes](#exit-codes)).
+   Runs 24 automated checks (admin rights, presence of robocopy/DISM, required services, internal script functions, safety guard and junction refusal, filters, elevation relay) and displays PASS/FAIL for each. The script exits without touching any files. Expected exit code: `0` (see [Exit codes](#exit-codes)).
 
 5. Run a **full simulation** before the first real cleanup, to preview what would be removed without removing anything:
 
@@ -275,7 +323,7 @@ Start Menu / Taskbar JumpLists — purely cosmetic/privacy-related, automaticall
    .\Windows-Preflight-Cleaner.ps1 -DryRun
    ```
 
-   Calculates potential gains per target, generates an HTML report flagged `[SIMULATION MODE]`, and performs no deletion, no DISM run, and no DNS/Recycle Bin flush.
+   Calculates potential gains per target, generates an HTML report flagged `[SIMULATION MODE]`, and performs no deletion, no DISM run, and no DNS flush or Recycle Bin emptying. It never overwrites the baseline of your last real run. Opt-in targets appear as `» skipped (opt-in: ...)`; add `-IncludeAll` to simulate them too.
 
 6. Read the generated HTML report (the script offers to open it automatically, unless `-Silent` is used) to confirm the targets and estimated volumes make sense on this particular machine.
 
@@ -325,21 +373,32 @@ The script re-elevates itself (UAC prompt) on its own when it detects it isn't r
 | Parameter | Description |
 |---|---|
 | `-Silent` | Suppresses interactive prompts (`-ResetBase` confirmation, final ENTER pause) and does not automatically open the HTML report. Use consistently for scheduled tasks. |
-| `-DryRun` | Simulation mode: calculates potential gains without deleting anything, without running DISM, and without flushing DNS/Recycle Bin. |
-| `-SelfTest` | Checks prerequisites and 10 internal script functions (formatting, safety guard, file lock detection, JSON/CSV round-trip, LibreWolf/Steam detection), then exits without cleaning. 17 checks total. |
-| `-CreateRestorePoint` | Creates a system restore point before the DISM cleanup. Subject to Windows' 1-checkpoint-per-24h throttle for `MODIFY_SETTINGS` (may fail silently — normal Windows behavior, not a bug). |
+| `-DryRun` | Simulation mode: calculates potential gains without deleting anything, without running DISM, and without flushing DNS/Recycle Bin. The baseline is not overwritten; the history CSV row is flagged `DryRunMode=True` and ignored by the trend. |
+| `-SelfTest` | Checks prerequisites and 10 internal script functions (formatting, safety guard, file lock detection, JSON/CSV round-trip, LibreWolf/Steam detection), then exits without cleaning. 24 checks total (v5.4.0 adds the allow-list guard, redirected `%TEMP%`, filters and opt-in, junction refusal, report purge, elevation relay, native stderr handling). |
+| `-CreateRestorePoint` | Creates a system restore point before the DISM cleanup. Subject to Windows' 1-checkpoint-per-24h throttle for `MODIFY_SETTINGS` (the result is verified: a new restore point must exist afterwards, otherwise `not created` is reported — normal Windows behavior, not a bug). |
 | `-ResetBase` | Adds `/ResetBase` to the DISM cleanup: **permanently** removes old WinSxS component versions. No update rollback possible afterwards. Requires interactive confirmation unless `-Silent` is used. |
-| `-SkipTargets "Name1","Name2"` | List of target names to skip (exact names as shown in the console). A typo that matches no real target triggers an explicit warning at the end of the run. |
-| `-OnlyTargets "Name1","Name2"` | List of target names to process exclusively (all others skipped). Same typo detection as `-SkipTargets`. |
+| `-SkipTargets "Name1","Name2"` | List of target names to skip (exact names as shown in the console; a comma-separated list in one value is accepted). Also covers `DNS Cache`, `Recycle Bin`, `DISM StartComponentCleanup` and `Restore Point`. A typo that matches no real target triggers an explicit warning at the end of the run. |
+| `-OnlyTargets "Name1","Name2"` | List of target names to process exclusively (all others skipped, **including** `DNS Cache`, `Recycle Bin` and DISM). Naming an opt-in target enables it. Same typo detection as `-SkipTargets`. |
 | `-RetainReportsDays <number>` | Days HTML/JSON/Transcript reports are retained before automatic purge (default: `60`). CSV history and JSON baseline are never purged. Use `0` to disable the purge. |
+| `-IncludePrefetch` | Opt-in: also clears `C:\Windows\Prefetch` (warns on a non-SSD system drive). |
+| `-IncludeDiagnosticLogs` | Opt-in: also deletes the CBS, DISM, WindowsUpdate and Panther logs. |
+| `-IncludeShaderCaches` | Opt-in: also clears the DirectX and NVIDIA shader caches. |
+| `-IncludeShellCaches` | Opt-in: also clears the Explorer icon/thumbnail caches, `IconCache.db` and `FNTCACHE.DAT`. |
+| `-IncludeJumpLists` | Opt-in: also clears the jump lists. **Removes pinned items.** |
+| `-IncludeOfflineDownloads` | Opt-in: also clears Spotify Storage (cache **and** offline downloads) and Steam incomplete downloads. **User data.** |
+| `-IncludeWebView2` | Opt-in: also clears the per-application WebView2 caches. |
+| `-IncludeAll` | Enables every opt-in group above, **including the user-data groups**. |
+| `-ForceRunningApps` | Also cleans the caches of an application that is currently open (Brave, LibreWolf, Spotify, Steam, VS Code). By default such targets are skipped. |
 
 **Examples:**
 
 ```powershell
 .\Windows-Preflight-Cleaner.ps1 -DryRun
-.\Windows-Preflight-Cleaner.ps1 -Silent -SkipTargets "Prefetch","Steam AppCache"
+.\Windows-Preflight-Cleaner.ps1 -Silent -SkipTargets "Recycle Bin","Steam AppCache"
 .\Windows-Preflight-Cleaner.ps1 -CreateRestorePoint -ResetBase
 .\Windows-Preflight-Cleaner.ps1 -RetainReportsDays 30
+.\Windows-Preflight-Cleaner.ps1 -IncludeShaderCaches -IncludeWebView2
+.\Windows-Preflight-Cleaner.ps1 -DryRun -IncludeAll
 ```
 
 ---
@@ -351,8 +410,10 @@ Useful for integrating the script into multi-machine monitoring without parsing 
 | Code | Meaning |
 |---|---|
 | `0` | Full run completed, nothing to report |
-| `1` | Run completed but locked/protected targets were detected (files in use during cleanup), **or** `-SelfTest` failed |
+| `1` | Run completed but locked/protected targets were detected (files in use during cleanup), a target was refused by the safety guard, the DISM cleanup failed, **or** `-SelfTest` failed |
 | `2` | Unhandled fatal error (caught by a global safety net that displays the error message before exiting) |
+
+A normal run can end with `1` when a file in `%TEMP%` is held open by a running application.
 
 Check after a run:
 
@@ -376,9 +437,12 @@ On every run (including `-DryRun`, and partially `-SelfTest`), the script writes
 | `Windows-Preflight-Cleaner-YYYY-MM-DD_HH-mm-ss.json` | Full export of all run data |
 | `Transcript-YYYY-MM-DD_HH-mm-ss.log` | Raw PowerShell transcript |
 | `Windows-Preflight-Cleaner-History.csv` | Cumulative history (append-only), never purged |
-| `Windows-Preflight-Cleaner-Baseline.json` | State of the last run, used to compute the delta on the next run, never purged |
+| `Windows-Preflight-Cleaner-Baseline.json` | State of the last real run, used to compute the delta on the next run, never purged, never overwritten by `-DryRun` |
+| `Windows-Preflight-Cleaner-crash.log` | Only written after an unhandled fatal error (exit code `2`) |
 
-HTML/JSON/Transcript reports older than `-RetainReportsDays` (60 days by default) are purged automatically at the end of the run.
+HTML/JSON/Transcript reports older than `-RetainReportsDays` (60 days by default) are purged automatically at the end of the run (the baseline and the history are never candidates).
+
+The headline figure of the report is labelled **Free space change**: it is a signed free-space delta (it can be negative, and includes whatever else wrote to the disk meanwhile), whereas **Recovered** is the sum of the per-target gains.
 
 In the HTML report, each target displays a status badge:
 
@@ -410,7 +474,9 @@ The script is self-contained (no external dependencies other than `robocopy.exe`
    | Arguments | `-NoProfile -ExecutionPolicy Bypass -File "C:\Scripts\Maintenance\Windows-Preflight-Cleaner.ps1" -Silent` |
    | Run with highest privileges | Yes (required for administrator rights) |
 
-5. **Monitor via `$LASTEXITCODE`** rather than parsing the transcript: a code of `1` or `2` warrants a manual check or an alert in your monitoring tool.
+   **Opt-in groups:** targets that can hold user data are opt-in. `-IncludeAll` enables all of them, including offline downloads and pinned jump lists: avoid it in a scheduled task unless that is intended. Browser/application caches are skipped while the application has a visible window, so schedule the task for a time when the machine is idle.
+
+5. **Monitor via `$LASTEXITCODE`** rather than parsing the transcript: a code of `1` or `2` warrants a manual check or an alert in your monitoring tool (a code of `1` can also occur on a normal run when a file in `%TEMP%` is held open by a running application).
 
 6. The CSV history and JSON baseline are **local to each machine** (stored in the profile of the user running the script) — no data is centralized automatically. A centralized rollup (network share, JSON collection) is left to be implemented separately if a consolidated multi-machine view is needed.
 
@@ -433,7 +499,7 @@ The detail table (above) and the action log both flag partial (`~`) and locked (
 <details>
 <summary><strong><code>-OnlyTargets</code> or <code>-SkipTargets</code> seems to do nothing</strong></summary>
 
-Double-check the exact target name spelling (see [What it cleans](#what-it-cleans), or the names shown in the console during a normal run). The script displays an explicit warning at the end of the run if a provided name matches no real target.
+Double-check the exact target name spelling (see [What it cleans](#what-it-cleans), or the names shown in the console during a normal run). The script displays an explicit warning at the end of the run if a provided name matches no real target. These parameters also govern `DNS Cache`, `Recycle Bin`, `DISM StartComponentCleanup` and `Restore Point`, and a comma-separated list in a single value is accepted.
 </details>
 
 <details>
@@ -445,13 +511,13 @@ Read the label of the failing test: it generally points to a missing system prer
 <details>
 <summary><strong>The system restore point consistently fails</strong></summary>
 
-Normal Windows behavior if a checkpoint was already created within the last 24 hours for the `MODIFY_SETTINGS` type (Windows throttling, not a script bug).
+Normal Windows behavior if a checkpoint was already created within the last 24 hours for the `MODIFY_SETTINGS` type (Windows throttling, not a script bug). The script verifies that a new restore point exists afterwards and reports `not created` otherwise.
 </details>
 
 <details>
 <summary><strong>The measured disk gain is close to 0 even though items were deleted</strong></summary>
 
-Normal: Windows can reclaim freed space almost instantly for its own purposes (disk cache, temporary system files generated in parallel). Refer instead to the per-target "Gain" column in the HTML report, which precisely measures the space freed for each cleaned folder.
+Normal: Windows can reclaim freed space almost instantly for its own purposes (disk cache, temporary system files generated in parallel). Refer instead to the per-target "Gain" column in the HTML report, which precisely measures the space freed for each cleaned folder. The headline figure is labelled **Free space change**: it is a signed free-space delta and can be negative.
 </details>
 
 <details>
@@ -460,6 +526,29 @@ Normal: Windows can reclaim freed space almost instantly for its own purposes (d
 Resizing the console mid-run (or after completion, before closing it) can visually misalign already-printed lines. This is an inherent `conhost`/Windows Terminal reflow limitation, not a script bug: each console line is built from several separate colored `Write-Host` segments, and the terminal host doesn't always redraw them correctly against a new width. Purely cosmetic — the actual data (HTML/JSON/CSV/transcript) is unaffected either way. Avoid resizing the window while the script is running, or use "Run as administrator" instead of a plain double-click, which renders through the more reflow-friendly Windows Terminal (see [Desktop shortcut](#desktop-shortcut)).
 </details>
 
+<details>
+<summary><strong>A target shows <code>» skipped (...)</code></strong></summary>
+
+The message gives the reason:
+
+- `opt-in: -Include...` — the target belongs to an opt-in group; enable it with the switch shown, `-IncludeAll`, or by naming it in `-OnlyTargets` (see [Opt-in targets](#opt-in-targets)).
+- `<app> is open - close it or use -ForceRunningApps` — the application has a visible window. Close it and re-run, or pass `-ForceRunningApps`.
+- `Windows servicing in progress: TiWorker.exe is running` — Windows is installing or cleaning up components. Re-run a few minutes later (DISM itself starts `TiWorker.exe`, so two runs in a row can trigger this).
+- `-SkipTargets` / `outside -OnlyTargets` — your own filters.
+</details>
+
+<details>
+<summary><strong>A target shows <code>! SAFETY ... target refused</code></strong></summary>
+
+The target contains a directory junction or symlink (or a folder that cannot be inspected), or its path is not on the allow-list. The script refuses it on purpose: `robocopy /MIR` would purge through the link and delete files at its destination. The message names the link found. Remove the link, or leave the target alone. A refusal ends the run with exit code `1`.
+</details>
+
+<details>
+<summary><strong>The script exits with code 1 although the run looked fine</strong></summary>
+
+Usually a file in `%TEMP%` held open by a running application (the `User Temp` line shows `~ ... locked/protected`). Close the application and re-run, or ignore it: the end-of-run summary lists what was not reclaimed.
+</details>
+
 ---
 
-<sub>Windows-Preflight-Cleaner v5.3.0 — built and hardened through iterative real-machine testing.</sub>
+<sub>Windows-Preflight-Cleaner v5.4.0 — built and hardened through iterative real-machine testing.</sub>
