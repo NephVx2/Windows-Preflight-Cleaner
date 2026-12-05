@@ -50,7 +50,7 @@ Concu pour tourner aussi bien en interactif (poste de travail) qu'en silencieux 
 
 <p align="center">
   <img src="https://raw.githubusercontent.com/NephVx2/Windows-Preflight-Cleaner/main/screenshots/01_console-run-start.png" width="49%">
-  <img src="https://raw.githubusercontent.com/NephVx2/Windows-Preflight-Cleaner/main/screenshots/06_html-report-dashboard.png" width="49%">
+  <img src="https://raw.githubusercontent.com/NephVx2/Windows-Preflight-Cleaner/main/screenshots/06_html-report-dasboard.png" width="49%">
 </p>
 
 A gauche : un run console normal. A droite : l'en-tete du rapport HTML (tuiles de synthese, barre d'usage disque, tendance sur les derniers runs).
