@@ -42,7 +42,7 @@ Designed to run both interactively (workstation) and silently (scheduled task, m
 
 > **v5.3.0** — the script was renamed from `Nettoyage-Windows11-v5_2.ps1` to `Windows-Preflight-Cleaner.ps1` and fully translated to English (console output, HTML report, all 46 target names). It never parses localized command output (robocopy/DISM run in silent binary mode), so it works identically on French- and English-language Windows installs. All number formatting (GB/percentage) now uses an invariant, locale-independent decimal point.
 
-> **v5.4.0** — security and reliability release based on a full audit. `robocopy /MIR` is now guarded against directory junctions/symlinks (it would otherwise delete the files at their destination), the path guard is an allow-list, `-OnlyTargets`/`-SkipTargets` also govern DNS Cache, Recycle Bin, DISM and Restore Point, the DISM / Recycle Bin / restore point results are verified instead of assumed, and the targets that can hold user data or diagnostics are now **opt-in**. See [RELEASE_NOTES_v5_4_0.md](RELEASE_NOTES_v5_4_0.md) for the complete list, including the behavior changes to review before updating a scheduled task.
+> **v5.4.0** — security and reliability release based on a full audit. `robocopy /MIR` is now guarded against directory junctions/symlinks (it would otherwise delete the files at their destination), the path guard is an allow-list, `-OnlyTargets`/`-SkipTargets` also govern DNS Cache, Recycle Bin, DISM and Restore Point, the DISM / Recycle Bin / restore point results are verified instead of assumed, and the targets that can hold user data or diagnostics are now **opt-in**. See the [v5.4.0 release notes](https://github.com/NephVx2/Windows-Preflight-Cleaner/releases/tag/v5.4.0) for the complete list, including the behavior changes to review before updating a scheduled task.
 
 ---
 
@@ -50,7 +50,7 @@ Designed to run both interactively (workstation) and silently (scheduled task, m
 
 <p align="center">
   <img src="https://raw.githubusercontent.com/NephVx2/Windows-Preflight-Cleaner/main/screenshots/01_console-run-start.png" width="49%">
-  <img src="https://raw.githubusercontent.com/NephVx2/Windows-Preflight-Cleaner/main/screenshots/06_html-report-dasboard.png" width="49%">
+  <img src="https://raw.githubusercontent.com/NephVx2/Windows-Preflight-Cleaner/main/screenshots/06_html-report-dashboard.png" width="49%">
 </p>
 
 Left: a normal console run. Right: the HTML report's dashboard header (summary tiles, disk usage bar, trend across recent runs).
