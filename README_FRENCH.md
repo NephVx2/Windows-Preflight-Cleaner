@@ -42,7 +42,7 @@ Concu pour tourner aussi bien en interactif (poste de travail) qu'en silencieux 
 
 > **v5.3.0** — le script a ete renomme de `Nettoyage-Windows11-v5_2.ps1` vers `Windows-Preflight-Cleaner.ps1` et integralement traduit en anglais (sortie console, rapport HTML, les 46 noms de cibles). Il ne parse jamais de sortie de commande localisee (robocopy/DISM tournent en mode binaire silencieux), donc il fonctionne a l'identique sur une machine Windows en francais ou en anglais. Tout le formatage numerique (Go/pourcentage) utilise desormais un point decimal invariant, independant de la langue du systeme.
 
-> **v5.4.0** — release de securite et de fiabilite issue d'un audit complet. `robocopy /MIR` est desormais protege contre les junctions/liens symboliques de repertoire (il supprimerait sinon les fichiers de leur destination), le garde-fou de chemin est une liste blanche, `-OnlyTargets`/`-SkipTargets` gouvernent aussi DNS Cache, Recycle Bin, DISM et Restore Point, les resultats de DISM / de la corbeille / du point de restauration sont verifies au lieu d'etre supposes, et les cibles pouvant contenir des donnees utilisateur ou des diagnostics sont desormais **en opt-in**. Voir [RELEASE_NOTES_v5_4_0.md](RELEASE_NOTES_v5_4_0.md) pour la liste complete, y compris les changements de comportement a verifier avant de mettre a jour une tache planifiee.
+> **v5.4.0** — release de securite et de fiabilite issue d'un audit complet. `robocopy /MIR` est desormais protege contre les junctions/liens symboliques de repertoire (il supprimerait sinon les fichiers de leur destination), le garde-fou de chemin est une liste blanche, `-OnlyTargets`/`-SkipTargets` gouvernent aussi DNS Cache, Recycle Bin, DISM et Restore Point, les resultats de DISM / de la corbeille / du point de restauration sont verifies au lieu d'etre supposes, et les cibles pouvant contenir des donnees utilisateur ou des diagnostics sont desormais **en opt-in**. Voir les [notes de version v5.4.0](https://github.com/NephVx2/Windows-Preflight-Cleaner/releases/tag/v5.4.0) pour la liste complete, y compris les changements de comportement a verifier avant de mettre a jour une tache planifiee.
 
 ---
 
@@ -50,7 +50,7 @@ Concu pour tourner aussi bien en interactif (poste de travail) qu'en silencieux 
 
 <p align="center">
   <img src="https://raw.githubusercontent.com/NephVx2/Windows-Preflight-Cleaner/main/screenshots/01_console-run-start.png" width="49%">
-  <img src="https://raw.githubusercontent.com/NephVx2/Windows-Preflight-Cleaner/main/screenshots/06_html-report-dasboard.png" width="49%">
+  <img src="https://raw.githubusercontent.com/NephVx2/Windows-Preflight-Cleaner/main/screenshots/06_html-report-dashboard.png" width="49%">
 </p>
 
 A gauche : un run console normal. A droite : l'en-tete du rapport HTML (tuiles de synthese, barre d'usage disque, tendance sur les derniers runs).
